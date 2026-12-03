@@ -10,7 +10,7 @@ import evdev
 # Configuratie
 MAC_ADDRESS = "41:42:05:0F:75:06"
 AUDIO_URL = "https://cdn.jsdelivr.net/gh/nxyder/schoolshi/Tame%20Impala%20-%20Loser.mp3"
-VOLUME = 0.15       # 15% systeemvolume voor muziek
+VOLUME = 0.15       # 15% volume (veilig voor je oren)
 BEEP_VOLUME = 0.10  # 10% volume voor de beep
 CHECK_INTERVAL = 5  # Seconden tussen scans
 
@@ -21,48 +21,6 @@ logging.basicConfig(
 
 def run_cmd(cmd):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True)
-
-def force_high_quality_a2dp():
-    """Dwingt de Bluetooth-koptelefoon naar het hoge kwaliteit A2DP-profiel (geen slechte belkwaliteit)"""
-    card_mac = MAC_ADDRESS.replace(":", "_")
-    card_name = f"bluez_card.{card_mac}"
-    
-    # Probeert zowel standaard A2DP als AAC/SBC voor PulseAudio en PipeWire
-    for profile in ["a2dp-sink", "a2dp-sink-aac", "a2dp-sink-sbc", "a2dp_sink"]:
-        res = run_cmd(f"pactl set-card-profile {card_name} {profile}")
-        if res.returncode == 0:
-            logging.info(f"Audio-profiel geforceerd naar hoge kwaliteit: {profile}")
-            break
-
-    # Zorg dat de A2DP-sink ook echt het standaard uitvoerapparaat is
-    run_cmd(f"pactl set-default-sink bluez_output.{card_mac}.1")
-    run_cmd(f"pactl set-default-sink bluez_sink.{card_mac}.a2dp_sink")
-
-def play_system_beep():
-    """Genereert en streamt een zachte 800Hz beep direct naar PulseAudio (44.1kHz stereo zodat A2DP actief blijft)"""
-    sample_rate = 44100
-    duration = 0.15
-    freq = 800.0
-    n_samples = int(sample_rate * duration)
-
-    samples = bytearray()
-    for i in range(n_samples):
-        envelope = 1.0 - (i / n_samples)
-        val = int(32767.0 * BEEP_VOLUME * envelope * math.sin(2.0 * math.pi * freq * i / sample_rate))
-        # Stereo (links + rechts) zodat PulseAudio niet omschakelt naar mono bel-profiel
-        packed = struct.pack("<hh", val, val)
-        samples.extend(packed)
-
-    try:
-        p = subprocess.Popen(
-            ["paplay", "--raw", "--channels=2", "--rate=44100", "--format=s16le"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL
-        )
-        p.communicate(input=samples)
-    except Exception as e:
-        logging.error(f"Kon beep niet afspelen: {e}")
 
 def is_connected():
     res = run_cmd(f"bluetoothctl info {MAC_ADDRESS}")
@@ -76,8 +34,41 @@ def connect_device():
     return "Connection successful" in res.stdout or is_connected()
 
 def set_safe_volume():
+    # Werkt op zowel PipeWire (Bookworm) als PulseAudio (Bullseye)
     run_cmd(f"wpctl set-volume @DEFAULT_AUDIO_SINK@ {VOLUME}")
     run_cmd(f"pactl set-sink-volume @DEFAULT_SINK@ {int(VOLUME * 100)}%")
+
+def play_system_beep():
+    """Genereert en streamt een zachte 800Hz stereo beep zonder bestand en zonder profielwissel"""
+    sample_rate = 44100
+    duration = 0.15
+    freq = 800.0
+    n_samples = int(sample_rate * duration)
+
+    samples = bytearray()
+    for i in range(n_samples):
+        envelope = 1.0 - (i / n_samples)
+        val = int(32767.0 * BEEP_VOLUME * envelope * math.sin(2.0 * math.pi * freq * i / sample_rate))
+        # Stereo 44.1kHz zodat PulseAudio exact in hetzelfde A2DP-profiel blijft
+        samples.extend(struct.pack("<hh", val, val))
+
+    try:
+        p = subprocess.Popen(
+            [
+                "paplay",
+                "--raw",
+                "--channels=2",
+                "--rate=44100",
+                "--format=s16le",
+                "--property=media.role=music"
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+        p.communicate(input=samples)
+    except Exception as e:
+        logging.error(f"Kon beep niet afspelen: {e}")
 
 def find_headset_input():
     """Zoekt het AVRCP input-apparaat van de verbonden koptelefoon"""
@@ -112,18 +103,18 @@ def button_listener():
                                 evdev.ecodes.KEY_PAUSECD,
                                 evdev.ecodes.KEY_PLAYPAUSE
                             ]:
-                                logging.info("Pause/Resume ingedrukt -> Systeembeep (10%)!")
+                                logging.info("Pause/Resume ingedrukt -> Zachte beep (10%)!")
                                 play_system_beep()
                 except OSError:
                     logging.warning("Input-apparaat losgekoppeld.")
         time.sleep(2)
 
 def play_audio():
-    logging.info("Verbonden! Hoge kwaliteit (A2DP) en volume instellen...")
-    time.sleep(2)
-    force_high_quality_a2dp()
+    logging.info("Verbonden! Volume instellen en audio streamen...")
+    time.sleep(2)  # Korte pauze zodat Bluetooth audio-profiel (A2DP) actief is
     set_safe_volume()
-
+    
+    # Streamt direct de MP3 met de werkende PulseAudio- en buffer-instellingen
     cmd = [
         "mpg123",
         "-q",
@@ -135,14 +126,14 @@ def play_audio():
         AUDIO_URL
     ]
     player = subprocess.Popen(cmd)
-
+    
     while player.poll() is None:
         if not is_connected():
             logging.warning("Koptelefoon losgekoppeld. Afspelen gestopt.")
             player.terminate()
             return
         time.sleep(1)
-
+    
     logging.info("Nummer afgelopen.")
 
 def main():
@@ -163,7 +154,7 @@ def main():
             if connect_device():
                 play_audio()
                 already_played_this_session = True
-
+        
         time.sleep(CHECK_INTERVAL)
 
 if __name__ == "__main__":
