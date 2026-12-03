@@ -6,7 +6,7 @@ import logging
 # Configuratie
 MAC_ADDRESS = "41:42:05:0F:75:06"
 AUDIO_URL = "https://cdn.jsdelivr.net/gh/nxyder/schoolshi/Tame%20Impala%20-%20Loser.mp3"
-VOLUME = 0.35  # 35% volume (veilig voor je oren)
+VOLUME = 0.15  # 35% volume (veilig voor je oren)
 CHECK_INTERVAL = 5  # Seconden tussen scans
 
 logging.basicConfig(
