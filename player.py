@@ -19,8 +19,27 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(message)s"
 )
 
+def run_cmd(cmd):
+    return subprocess.run(cmd, shell=True, capture_output=True, text=True)
+
+def force_high_quality_a2dp():
+    """Dwingt de Bluetooth-koptelefoon naar het hoge kwaliteit A2DP-profiel (geen slechte belkwaliteit)"""
+    card_mac = MAC_ADDRESS.replace(":", "_")
+    card_name = f"bluez_card.{card_mac}"
+    
+    # Probeert zowel standaard A2DP als AAC/SBC voor PulseAudio en PipeWire
+    for profile in ["a2dp-sink", "a2dp-sink-aac", "a2dp-sink-sbc", "a2dp_sink"]:
+        res = run_cmd(f"pactl set-card-profile {card_name} {profile}")
+        if res.returncode == 0:
+            logging.info(f"Audio-profiel geforceerd naar hoge kwaliteit: {profile}")
+            break
+
+    # Zorg dat de A2DP-sink ook echt het standaard uitvoerapparaat is
+    run_cmd(f"pactl set-default-sink bluez_output.{card_mac}.1")
+    run_cmd(f"pactl set-default-sink bluez_sink.{card_mac}.a2dp_sink")
+
 def play_system_beep():
-    """Genereert en streamt een zachte 800Hz beep direct naar PulseAudio zonder bestand"""
+    """Genereert en streamt een zachte 800Hz beep direct naar PulseAudio (44.1kHz stereo zodat A2DP actief blijft)"""
     sample_rate = 44100
     duration = 0.15
     freq = 800.0
@@ -30,11 +49,13 @@ def play_system_beep():
     for i in range(n_samples):
         envelope = 1.0 - (i / n_samples)
         val = int(32767.0 * BEEP_VOLUME * envelope * math.sin(2.0 * math.pi * freq * i / sample_rate))
-        samples.extend(struct.pack("<h", val))
+        # Stereo (links + rechts) zodat PulseAudio niet omschakelt naar mono bel-profiel
+        packed = struct.pack("<hh", val, val)
+        samples.extend(packed)
 
     try:
         p = subprocess.Popen(
-            ["paplay", "--raw", "--channels=1", "--rate=44100", "--format=s16le"],
+            ["paplay", "--raw", "--channels=2", "--rate=44100", "--format=s16le"],
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL
@@ -42,9 +63,6 @@ def play_system_beep():
         p.communicate(input=samples)
     except Exception as e:
         logging.error(f"Kon beep niet afspelen: {e}")
-
-def run_cmd(cmd):
-    return subprocess.run(cmd, shell=True, capture_output=True, text=True)
 
 def is_connected():
     res = run_cmd(f"bluetoothctl info {MAC_ADDRESS}")
@@ -101,8 +119,9 @@ def button_listener():
         time.sleep(2)
 
 def play_audio():
-    logging.info("Verbonden! Volume instellen en audio streamen...")
+    logging.info("Verbonden! Hoge kwaliteit (A2DP) en volume instellen...")
     time.sleep(2)
+    force_high_quality_a2dp()
     set_safe_volume()
 
     cmd = [
