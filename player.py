@@ -114,15 +114,15 @@ def play_audio():
     time.sleep(2)  # Korte pauze zodat Bluetooth audio-profiel (A2DP) actief is
     set_safe_volume()
     
-    # Streamt direct de MP3 met de werkende PulseAudio- en buffer-instellingen
+    # Streamt direct de MP3 met aangepaste buffer en verlaagde versterking tegen clipping
     cmd = [
         "mpg123",
         "-q",
         "-o", "pulse",
-        "-b", "1024",
+        "-b", "2048",       # Grotere buffer tegen haperingen
         "-r", "44100",
         "--stereo",
-        "-f", "12000",
+        "-f", "8000",       # Verlaagd van 12000 naar 8000 om vervorming/bas-oversturing te verminderen
         AUDIO_URL
     ]
     player = subprocess.Popen(cmd)
