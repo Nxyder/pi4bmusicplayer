@@ -9,7 +9,7 @@ import evdev
 
 # Configuratie
 MAC_ADDRESS = "41:42:05:0F:75:06"
-AUDIO_URL = "https://cdn.jsdelivr.net/gh/nxyder/schoolshi/Tame%20Impala%20-%20Loser.mp3"
+AUDIO_URL = "https://cdn.jsdelivr.net/gh/nxyder/schoolshi/Jann - Gladiator (Official Video).mp3"
 VOLUME = 0.15       # 15% volume (veilig voor je oren)
 BEEP_VOLUME = 0.10  # 10% volume voor de beep
 CHECK_INTERVAL = 5  # Seconden tussen scans
