@@ -6,7 +6,7 @@ import logging
 # Configuratie
 MAC_ADDRESS = "41:42:05:0F:75:06"
 AUDIO_URL = "https://cdn.jsdelivr.net/gh/nxyder/schoolshi/Tame%20Impala%20-%20Loser.mp3"
-VOLUME = 0.15  # 35% volume (veilig voor je oren)
+VOLUME = 0.15  # 15% volume (veilig voor je oren)
 CHECK_INTERVAL = 5  # Seconden tussen scans
 
 logging.basicConfig(
@@ -38,8 +38,18 @@ def play_audio():
     time.sleep(2)  # Korte pauze zodat Bluetooth audio-profiel (A2DP) actief is
     set_safe_volume()
     
-    # Streamt direct de MP3 zonder hem eerst volledig te hoeven downloaden
-    player = subprocess.Popen(["mpg123", "-q", AUDIO_URL])
+    # Streamt direct de MP3 met de werkende PulseAudio- en buffer-instellingen
+    cmd = [
+        "mpg123",
+        "-q",
+        "-o", "pulse",
+        "-b", "1024",
+        "-r", "44100",
+        "--stereo",
+        "-f", "12000",
+        AUDIO_URL
+    ]
+    player = subprocess.Popen(cmd)
     
     while player.poll() is None:
         if not is_connected():
