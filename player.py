@@ -3,52 +3,45 @@ import subprocess
 import time
 import logging
 import threading
-import wave
 import struct
 import math
-import os
 import evdev
 
 # Configuratie
 MAC_ADDRESS = "41:42:05:0F:75:06"
-AUDIO_URL = "https://jsdelivr.net"
+AUDIO_URL = "https://cdn.jsdelivr.net/gh/nxyder/schoolshi/Tame%20Impala%20-%20Loser.mp3"
 VOLUME = 0.15       # 15% systeemvolume voor muziek
-BEEP_VOLUME = 0.05  # 5% volume voor de beep (0.05 van max PulseAudio volume)
+BEEP_VOLUME = 0.10  # 10% volume voor de beep
 CHECK_INTERVAL = 5  # Seconden tussen scans
-BEEP_FILE = "/tmp/headset_beep.wav"
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s"
 )
 
-def generate_beep_wav():
-    """Maakt een korte, zachte 800Hz beep van 0.15 sec in /tmp/"""
-    if os.path.exists(BEEP_FILE):
-        return
+def play_system_beep():
+    """Genereert en streamt een zachte 800Hz beep direct naar PulseAudio zonder bestand"""
     sample_rate = 44100
     duration = 0.15
     freq = 800.0
     n_samples = int(sample_rate * duration)
-    
-    with wave.open(BEEP_FILE, "w") as wav_file:
-        wav_file.setnchannels(1)
-        wav_file.setsampwidth(2)
-        wav_file.setframerate(sample_rate)
-        for i in range(n_samples):
-            # Fade-out zodat de beep niet 'klikt'
-            envelope = 1.0 - (i / n_samples)
-            value = int(32767.0 * 0.5 * envelope * math.sin(2.0 * math.pi * freq * i / sample_rate))
-            wav_file.writeframes(struct.pack("<h", value))
 
-def play_soft_beep():
-    """Speelt de beep af op 5% volume via PulseAudio"""
-    pa_vol = int(65536 * BEEP_VOLUME)
-    subprocess.Popen(
-        ["paplay", f"--volume={pa_vol}", BEEP_FILE],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL
-    )
+    samples = bytearray()
+    for i in range(n_samples):
+        envelope = 1.0 - (i / n_samples)
+        val = int(32767.0 * BEEP_VOLUME * envelope * math.sin(2.0 * math.pi * freq * i / sample_rate))
+        samples.extend(struct.pack("<h", val))
+
+    try:
+        p = subprocess.Popen(
+            ["paplay", "--raw", "--channels=1", "--rate=44100", "--format=s16le"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+        p.communicate(input=samples)
+    except Exception as e:
+        logging.error(f"Kon beep niet afspelen: {e}")
 
 def run_cmd(cmd):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True)
@@ -76,8 +69,11 @@ def find_headset_input():
             caps = dev.capabilities()
             if evdev.ecodes.EV_KEY in caps:
                 keys = caps[evdev.ecodes.EV_KEY]
-                # Check of het apparaat media-toetsen (Play/Pause) ondersteunt
-                if any(k in keys for k in [evdev.ecodes.KEY_PLAYCD, evdev.ecodes.KEY_PAUSECD, evdev.ecodes.KEY_PLAYPAUSE]):
+                if any(k in keys for k in [
+                    evdev.ecodes.KEY_PLAYCD,
+                    evdev.ecodes.KEY_PAUSECD,
+                    evdev.ecodes.KEY_PLAYPAUSE
+                ]):
                     return dev
         except Exception:
             continue
@@ -98,8 +94,8 @@ def button_listener():
                                 evdev.ecodes.KEY_PAUSECD,
                                 evdev.ecodes.KEY_PLAYPAUSE
                             ]:
-                                logging.info("Pause/Resume ingedrukt -> Zachte beep!")
-                                play_soft_beep()
+                                logging.info("Pause/Resume ingedrukt -> Systeembeep (10%)!")
+                                play_system_beep()
                 except OSError:
                     logging.warning("Input-apparaat losgekoppeld.")
         time.sleep(2)
@@ -108,7 +104,7 @@ def play_audio():
     logging.info("Verbonden! Volume instellen en audio streamen...")
     time.sleep(2)
     set_safe_volume()
-    
+
     cmd = [
         "mpg123",
         "-q",
@@ -120,21 +116,19 @@ def play_audio():
         AUDIO_URL
     ]
     player = subprocess.Popen(cmd)
-    
+
     while player.poll() is None:
         if not is_connected():
             logging.warning("Koptelefoon losgekoppeld. Afspelen gestopt.")
             player.terminate()
             return
         time.sleep(1)
-    
+
     logging.info("Nummer afgelopen.")
 
 def main():
     logging.info("Autonome Bluetooth Audio Player gestart.")
-    generate_beep_wav()
 
-    # Start de knoppen-luisteraar op de achtergrond
     listener_thread = threading.Thread(target=button_listener, daemon=True)
     listener_thread.start()
 
@@ -150,7 +144,7 @@ def main():
             if connect_device():
                 play_audio()
                 already_played_this_session = True
-        
+
         time.sleep(CHECK_INTERVAL)
 
 if __name__ == "__main__":
